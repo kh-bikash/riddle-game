@@ -25,7 +25,7 @@
   </div>
 
   <script>
-    let currentAnswer = "";
+    let currentRiddleId = null;
     let score = 0;
     let level = 1;
     let hasViewedAnswer = false;
@@ -48,11 +48,19 @@
       nextRiddleBtn.classList.add("hidden");
       hasViewedAnswer = false;
 
-      const response = await fetch("/get_riddle");
-      const data = await response.json();
-
-      riddleDiv.textContent = data.question || "No riddle found";
-      currentAnswer = (data.answer || "").toLowerCase().trim();
+      try {
+        const response = await fetch("/get_riddle");
+        if (!response.ok) throw new Error("Riddle request failed");
+        const data = await response.json();
+        riddleDiv.textContent = data.question;
+        currentRiddleId = data.id;
+      } catch {
+        currentRiddleId = null;
+        riddleDiv.textContent = "Could not load a riddle. Please try again.";
+        submitBtn.disabled = true;
+        showAnswerBtn.disabled = true;
+        nextRiddleBtn.classList.remove("hidden");
+      }
     }
 
     async function submitAnswer() {
@@ -62,7 +70,7 @@
       const response = await fetch("/check_answer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answer: userAnswer, correct_answer: currentAnswer })
+        body: JSON.stringify({ answer: userAnswer, riddle_id: currentRiddleId })
       });
       const result = await response.json();
 
@@ -82,13 +90,25 @@
       scoreDisplay.textContent = score;
       levelDisplay.textContent = level;
 
-      showAnswerBtn.disabled = true;
-      submitBtn.disabled = true;
-      nextRiddleBtn.classList.remove("hidden");
+      if (result.correct) {
+        showAnswerBtn.disabled = true;
+        submitBtn.disabled = true;
+        nextRiddleBtn.classList.remove("hidden");
+      }
     }
 
-    function showAnswer() {
-      feedback.textContent = `The answer is: ${currentAnswer}`;
+    async function showAnswer() {
+      if (hasViewedAnswer || currentRiddleId === null) return;
+      let answer;
+      try {
+        const response = await fetch(`/reveal/${currentRiddleId}`);
+        if (!response.ok) throw new Error("Reveal request failed");
+        answer = (await response.json()).answer;
+      } catch {
+        feedback.textContent = "Could not reveal the answer. Please try again.";
+        return;
+      }
+      feedback.textContent = `The answer is: ${answer}`;
       feedback.className = "text-yellow-500 text-xl font-semibold";
 
       score = Math.max(0, score - 5); // penalty for viewing answer
@@ -96,8 +116,9 @@
       scoreDisplay.textContent = score;
       levelDisplay.textContent = level;
 
-      showAnswerBtn.disabled = false;
+      showAnswerBtn.disabled = true;
       hasViewedAnswer = true;
+      nextRiddleBtn.classList.remove("hidden");
     }
 
     submitBtn.addEventListener("click", submitAnswer);
